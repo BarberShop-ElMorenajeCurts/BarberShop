@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, statSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { Auth, sameSecret } from './auth.mjs'
 import { BookingService } from './service.mjs'
@@ -7,6 +7,7 @@ import { GoogleAdapter, DemoAdapter } from './google.mjs'
 import { Store } from './store.mjs'
 import { assert, isLocalHost, Problem } from './config.mjs'
 import { createScheduler } from './scheduler.mjs'
+import { renderHomepageSeo } from './seo.mjs'
 
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ico': 'image/x-icon' }
 Object.assign(types, { '.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8' })
@@ -125,6 +126,11 @@ export function createApplication(config, { store: injectedStore, adapter: injec
         res.setHeader('Cache-Control', filename?.endsWith('index.html') ? 'no-cache' : 'public, max-age=3600')
       }
       assert(filename && existsSync(filename) && statSync(filename).isFile(), 'NOT_FOUND', 'Compila la aplicación o usa el servidor Vite.', 404)
+      if (route === '/' && filename === path.join(config.distDir, 'index.html')) {
+        const html = renderHomepageSeo(readFileSync(filename, 'utf8'), service.catalog(), config.origin, url.searchParams.get('lang') === 'en' ? 'en' : 'es')
+        res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.setHeader('Content-Length', Buffer.byteLength(html))
+        return res.end(method === 'HEAD' ? undefined : html)
+      }
       res.setHeader('Content-Type', types[path.extname(filename)] || 'application/octet-stream'); res.setHeader('Content-Length', statSync(filename).size)
       if (method === 'HEAD') return res.end()
       const stream = createReadStream(filename); stream.on('error', () => res.destroy()); stream.pipe(res)

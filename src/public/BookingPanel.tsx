@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { api, ApiError } from "../lib/api"
+import { analytics } from '../lib/analytics'
 import type {
   Availability,
   BookingReceipt,
@@ -53,6 +54,7 @@ export function BookingPanel({
     key: string
   } | null>(null)
   const submissionInFlight = useRef(false)
+  const measurementStarted = useRef(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const services = catalog.services.filter((service) => service.active)
   const service = services.find((item) => item.id === selectedService)
@@ -177,12 +179,12 @@ export function BookingPanel({
     setSending(true)
     setError("")
     try {
-      setReceipt(
-        await api.createBooking({
+      const saved = await api.createBooking({
           ...payload,
           idempotencyKey: requestRef.current.key,
-        }),
-      )
+        })
+      setReceipt(saved)
+      analytics.confirmed(saved, { language, serviceId: service.id })
     } catch (problem) {
       setError(problem instanceof ApiError ? problem.code : "NETWORK_ERROR")
     } finally {
@@ -191,6 +193,7 @@ export function BookingPanel({
     }
   }
   const reset = () => {
+    measurementStarted.current = false
     setReceipt(null)
     setStep(1)
     setBarberId("")
@@ -626,7 +629,13 @@ export function BookingPanel({
             className="button button--primary"
             type="button"
             disabled={nextDisabled}
-            onClick={() => setStep((value) => value + 1)}
+            onClick={() => {
+              if (step === 1 && !measurementStarted.current) {
+                analytics.track('booking_start', { language, serviceId: service?.id })
+                measurementStarted.current = true
+              }
+              setStep((value) => value + 1)
+            }}
           >
             {t("Continuar", "Continue")}
             <Icon name="arrow" />

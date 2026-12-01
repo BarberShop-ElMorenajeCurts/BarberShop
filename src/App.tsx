@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 
 import { api } from "./lib/api"
+import { HOME_METADATA, homeUrl, localBusinessData } from '../server/seo.mjs'
+import { origin as publicOrigin } from '../config/legal.public.json'
 
 import type { Catalog, Language, Photo } from "./lib/contracts"
 
 import { BookingPanel } from "./public/BookingPanel"
+import { AnalyticsConsent } from './public/AnalyticsConsent'
+import { analytics } from './lib/analytics'
 
 import { Dialog } from "./public/Dialog"
 
@@ -106,10 +110,19 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = language
 
-    document.title =
-      language === "es"
-        ? "ElMorenaje Cuts · Barbería en Curaçao"
-        : "ElMorenaje Cuts · Barbershop in Curaçao"
+    const metadata = HOME_METADATA[language]
+    document.title = metadata.title
+    const setMeta = (selector: string, attribute: string, value: string) => document.querySelector(selector)?.setAttribute(attribute, value)
+    setMeta('meta[name="description"]', 'content', metadata.description)
+    setMeta('meta[property="og:title"]', 'content', metadata.title)
+    setMeta('meta[property="og:description"]', 'content', metadata.description)
+    setMeta('meta[property="og:url"]', 'content', homeUrl(publicOrigin, language))
+    setMeta('meta[property="og:locale"]', 'content', language === 'en' ? 'en_CW' : 'es_CW')
+    setMeta('link[rel="canonical"]', 'href', homeUrl(publicOrigin, language))
+    const url = new URL(window.location.href)
+    if (language === 'en') url.searchParams.set('lang', 'en')
+    else url.searchParams.delete('lang')
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
 
     try {
       localStorage.setItem("elmorenaje-language", language)
@@ -117,6 +130,19 @@ export default function App() {
       /* Storage can be disabled. */
     }
   }, [language])
+
+  useEffect(() => {
+    const schema = catalogState === 'ready' ? localBusinessData(catalog, publicOrigin, language) : null
+    let script = document.getElementById('business-structured-data')
+    if (!schema) { script?.remove(); return }
+    if (!script) {
+      script = document.createElement('script')
+      script.id = 'business-structured-data'
+      script.setAttribute('type', 'application/ld+json')
+      document.head.appendChild(script)
+    }
+    script.textContent = JSON.stringify(schema).replace(/</g, '\\u003c')
+  }, [catalog, catalogState, language])
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)")
@@ -194,7 +220,10 @@ export default function App() {
   const hours = openingHours(catalog.barbers, language)
 
   return (
-    <main>
+    <main onClickCapture={event => {
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null
+      if (link instanceof HTMLAnchorElement) analytics.link(link.href, language)
+    }}>
       <a className="skip-link" href="#contenido">
         {t("Saltar al contenido", "Skip to content")}
       </a>
@@ -721,6 +750,7 @@ export default function App() {
           <a href="/admin">{t("Administración", "Administration")}</a>
           <a href={t('/privacidad', '/privacy')}>{t('Política de Privacidad', 'Privacy Policy')}</a>
           <a href={t('/condiciones', '/terms')}>{t('Condiciones del Servicio', 'Terms of Service')}</a>
+          <AnalyticsConsent language={language} mode={catalog.mode} />
         </div>
         <div className="footer__book">
           <span>{t("¿Necesitas un corte?", "Need a haircut?")}</span>

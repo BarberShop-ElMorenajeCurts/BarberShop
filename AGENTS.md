@@ -1,5 +1,12 @@
 # figma-make-app
 
+## Publicación controlada por el propietario
+
+Los cambios de este proyecto se aplican únicamente al repositorio local.
+No ejecutar `git push`, publicar versiones, modificar el hosting ni iniciar
+despliegues. El propietario controla las subidas y la implementación. Preparar
+los archivos y las comprobaciones localmente y explicar cómo revisarlos.
+
 React + Vite + Tailwind CSS project running inside Figma Make.
 
 ## Development Server

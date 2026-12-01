@@ -12,6 +12,7 @@
     "dev:api:demo": "node --env-file-if-exists=.env scripts/api.mjs --demo",
     "build": "vite build",
     "check": "tsc --noEmit",
+    "check:seo": "node scripts/seo-audit.mjs",
     "check:config": "node scripts/preflight.mjs",
     "check:config:live": "node scripts/preflight.mjs --live",
     "test": "node --test",
