@@ -1,6 +1,6 @@
 # ElMorenaje Cuts — alcance y plan de trabajo
 
-Actualizado: 17 de noviembre de 2026.
+Actualizado: 30 de noviembre de 2026. La confirmación inmediata sustituye la revisión de dos horas para nuevas reservas públicas.
 
 Documento de definición. No implica que las funcionalidades descritas ya estén implementadas.
 
@@ -11,7 +11,7 @@ Documento de definición. No implica que las funcionalidades descritas ya estén
 - Web pública en español e inglés.
 - Contacto por WhatsApp mediante conversación iniciada por el visitante. Sin mensajes automáticos de WhatsApp.
 - Formulario de reserva con nombre, correo y teléfono, además de servicio, barbero, fecha y hora.
-- Las solicitudes bloquean horario y quedan pendientes durante dos horas. El administrador puede aprobarlas o rechazarlas antes; si no las rechaza en ese plazo, se confirman automáticamente.
+- Las nuevas reservas bloquean horario y se confirman automáticamente al comprobar disponibilidad y sincronizar Calendar. No requieren aprobación administrativa ni esperar dos horas.
 - Una cuenta personal de Google con un calendario por barbero; cada cita se asigna al calendario correspondiente.
 - El administrador accede al portal con esa misma cuenta de Google, sin una contraseña adicional del sitio.
 - Las citas pueden modificarse tanto en el portal como directamente en Google Calendar.
@@ -50,25 +50,22 @@ Contacto indicado: WhatsApp **+59996768925**, Instagram **el_morenajecuts**, Tik
 
 Cuenta administrativa prevista: **web.elmorenajecuts@gmail.com**. El propietario confirma haber creado el cliente OAuth; esto no equivale a que el servidor esté autorizado ni a que Calendar y Gmail hayan sido probados.
 
-## Flujo de reserva acordado y detalle técnico propuesto
+## Flujo de reserva vigente
 
-1. El visitante elige servicio, barbero, fecha y hora disponible.
-2. Completa nombre, correo y teléfono y revisa el resumen.
-3. El servidor registra la solicitud y retiene el intervalo completo del servicio para ese barbero. Propuesta técnica: reflejar la retención con un evento interno que ocupe horario en Google Calendar, claramente marcado como pendiente, sin invitar todavía al cliente.
-4. Cuando la solicitud está registrada y su bloqueo sincronizado, se fija una sola vez la recepción efectiva y su plazo de revisión: dos horas después. Se muestra y envía al cliente «Solicitud recibida; se confirmará automáticamente a las HH:mm si no es rechazada», en su idioma y con fecha y zona horaria inequívocas. Los reintentos no reinician el plazo.
-5. El administrador puede aprobar o rechazar desde el portal durante ese plazo. Rechazar libera el intervalo y retira el bloqueo de Calendar; aprobar inicia inmediatamente la confirmación.
-6. Al cumplirse las dos horas sin rechazo, un proceso de servidor inicia la confirmación automáticamente, aunque ningún navegador esté abierto. Esta tarea debe recuperarse si el servidor se reinicia.
-7. Antes de confirmar, se comprueba que la solicitud siga pendiente y que no existan conflictos externos. Se actualiza el mismo evento del calendario del barbero y se invita al cliente; no se crea una segunda cita. La confirmación al cliente depende de que la sincronización haya finalizado correctamente.
-8. Un conflicto, una desconexión de Google o un fallo de sincronización se muestra al administrador y se reintenta cuando corresponde; no se presenta al cliente una confirmación falsa. La retención local no se libera silenciosamente.
-9. Cancelaciones y reprogramaciones actualizan reserva, Google Calendar y comunicaciones pendientes. El cliente las solicita contactando al administrador.
+1. El visitante elige servicio, barbero, fecha y hora disponible, y completa nombre, correo y teléfono.
+2. El servidor comprueba horario, servicio, barbero, bloqueos y eventos de Calendar, y retiene el intervalo localmente para evitar solapamientos.
+3. Sincroniza el mismo evento con Calendar y vuelve a comprobar conflictos antes de confirmar. La confirmación se ejecuta dentro de la solicitud, sin revisión administrativa previa.
+4. Solo devuelve una reserva confirmada cuando Calendar la ha sincronizado. Se invita al cliente, se encola un único correo de confirmación y se programa el recordatorio de 24 horas cuando corresponde.
+5. Ante un fallo se conserva la retención y la tarea recuperable, se informa del error y no se muestra una confirmación falsa. Reintentar con la misma clave idempotente recupera la misma reserva.
+6. El administrador puede cancelar o reprogramar; el cliente solicita cambios por contacto con el negocio.
 
-Las dos horas son un plazo para confirmar automáticamente, no un vencimiento que cancele la solicitud o libere el horario.
+Compatibilidad: las solicitudes pendientes de la política anterior y los clientes administrativos antiguos conservan sus plazos y controles. La publicación no confirma masivamente registros anteriores ni cambia sus citas.
 
 Regla acordada para citas de última hora: ofrecer online solo citas con más de dos horas de anticipación y atender las urgentes mediante contacto con el administrador. El servidor vuelve a comprobar esta condición al recibir el formulario: no basta con que el horario fuera válido cuando se mostró. No confirmar automáticamente una cita cuyo inicio ya haya pasado si el proceso de confirmación se retrasa.
 
 El cliente no necesitaría una cuenta de Google para solicitar su cita. La cuenta conectada a Calendar sería la del negocio.
 
-## Arquitectura propuesta, sin proveedor contratado
+## Arquitectura implementada; publicación actual en Hostinger
 
 - Mantener React, Vite y Tailwind para la web pública y el portal.
 - Añadir un servidor/API para autenticación, disponibilidad, reservas, sincronización con Calendar y envío de correos.
@@ -83,7 +80,7 @@ El cliente no necesitaría una cuenta de Google para solicitar su cita. La cuent
 - Sincronización en ambas direcciones para los calendarios asignados a los barberos; incorporar los cambios externos sin sobrescribirlos con trabajos antiguos.
 - Mantener estados de negocio (pendiente, confirmada, rechazada, cancelada) separados de los estados técnicos de sincronización. Un error técnico no equivale a un rechazo.
 - Rechazo, aprobación manual y confirmación automática deben competir por una única transición transaccional. Si el rechazo llega después de confirmar, mostrar el estado actual y ofrecer cancelación; no enviar mensajes contradictorios.
-- El límite de revisión se evalúa con la hora del servidor: un rechazo pendiente solo es válido antes del plazo. Si el trabajo automático se retrasa, eso no extiende las dos horas; una intervención posterior debe tratarse como cancelación de la cita que corresponde confirmar, sin enviar primero una confirmación obsoleta.
+- Compatibilidad de solicitudes anteriores: el límite de revisión se evalúa con la hora del servidor: un rechazo pendiente solo es válido antes del plazo. Si el trabajo automático se retrasa, eso no extiende las dos horas; una intervención posterior debe tratarse como cancelación de la cita que corresponde confirmar, sin enviar primero una confirmación obsoleta.
 
 ## Cambios realizados directamente en Google Calendar
 
@@ -94,7 +91,7 @@ Detalle técnico propuesto para cumplir la gestión desde ambas interfaces:
 - Incorporar los cambios de fecha y hora de una cita vinculada al portal y recalcular sus recordatorios. Si se mueve a otro calendario de barbero admitido, actualizar la asignación tras validar el destino.
 - Una eliminación externa de una cita vinculada cancela esa reserva en la web y anula sus recordatorios. Si estaba pendiente, también detiene su confirmación automática. Registrar el origen del cambio para no confundirlo con un fallo de lectura o de permisos.
 - Un evento externo sin una reserva vinculada bloquea disponibilidad; no se inventan nombre, correo, teléfono ni mensajes al cliente.
-- Mover una cita pendiente no equivale por sí solo a aprobarla ni reinicia el plazo de dos horas. Si aparece un conflicto o queda fuera de las reglas de anticipación, señalar revisión administrativa.
+- Para solicitudes anteriores, mover una cita pendiente no equivale por sí solo a aprobarla ni reinicia el plazo de dos horas. Si aparece un conflicto o queda fuera de las reglas de anticipación, señalar revisión administrativa.
 - Obtener cambios mediante sincronización incremental y, si el alojamiento lo permite, notificaciones de Google. Renovar las suscripciones y disponer de reconciliación periódica; no prometer actualización instantánea.
 - Los cambios externos no pueden compartir una transacción con la base de datos del sitio. Detectar solapamientos, conservar el historial y avisar al administrador en lugar de resolverlos silenciosamente.
 
@@ -104,7 +101,7 @@ Las solicitudes pendientes, la aprobación administrativa y la respuesta del inv
 
 Calendar puede enviar invitaciones y avisos de cambios a los invitados. Los recordatorios del organizador no configuran los del cliente; para cumplir el requisito de recordatorios por correo, el sistema debe programar sus propios envíos.
 
-Mensajes previstos: solicitud recibida con hora límite de revisión, confirmación manual o automática, rechazo, cancelación, reprogramación y recordatorio previo. Deben respetar el idioma de la reserva y evitar duplicar innecesariamente los avisos de Google.
+Mensajes vigentes: confirmación automática, cancelación, reprogramación y recordatorio previo. Las solicitudes anteriores conservan sus mensajes de recepción, aprobación y rechazo. Deben respetar el idioma de la reserva y evitar duplicar innecesariamente los avisos de Google.
 
 El recordatorio acordado es 24 horas antes del inicio y solo para citas confirmadas y vigentes. Como criterio inicial, si la confirmación ocurre cuando ya faltan menos de 24 horas, enviar la confirmación y omitir el recordatorio cuyo momento ya pasó. No enviar recordatorios retroactivos. Reprogramar invalida el envío anterior y calcula el nuevo; cancelar o rechazar impide cualquier recordatorio posterior.
 
@@ -139,7 +136,7 @@ La cuenta confirmada es personal de Google; el proveedor de correo y sus cuotas 
 ## Decisiones operativas cerradas
 
 1. Cuenta personal de Google e inicio de sesión administrativo con esa misma identidad.
-2. Retención durante dos horas y confirmación automática si no se rechaza antes; posibilidad de aprobación anticipada.
+2. Confirmación automática inmediata tras comprobar disponibilidad y sincronizar Calendar, sin aprobación previa.
 3. Cancelación y reprogramación solicitadas por el cliente mediante contacto con el administrador.
 4. Recordatorio por correo 24 horas antes.
 5. Gestión desde el portal y desde Google Calendar, con sincronización hacia la web.
@@ -156,8 +153,8 @@ Por ahora se propone que la gestión de contenido se limite a fotografías y sus
 - La web distingue solicitud recibida y cita confirmada, y no muestra éxito si falla el almacenamiento.
 - Dos operaciones simultáneas no confirman reservas solapadas para el mismo barbero desde el sistema.
 - La solicitud pendiente bloquea el intervalo tanto en la web como en el calendario del barbero antes de darse por recibida correctamente.
-- El plazo de dos horas se calcula en el servidor y sobrevive a recargas, reintentos y reinicios; el cliente ve cuándo se confirmará automáticamente.
-- Una solicitud no rechazada se confirma automáticamente tras las dos horas, sujeto a disponibilidad y sincronización correctas; la falta de respuesta no la cancela.
+- La confirmación inmediata y sus trabajos se recuperan tras un reinicio; los reintentos conservan el identificador de reserva y no duplican eventos ni avisos.
+- Una nueva reserva disponible se devuelve confirmada solo después de sincronizar Calendar; un fallo de disponibilidad o sincronización no produce una confirmación falsa.
 - La oferta y recepción de solicitudes online exigen más de dos horas hasta el inicio; un formulario que quedó abierto no permite eludir ese límite.
 - Rechazo y confirmación simultáneos no producen dos decisiones o correos contradictorios.
 - Una aprobación manual o automática actualiza un solo evento en el calendario correcto; un reintento no lo duplica.

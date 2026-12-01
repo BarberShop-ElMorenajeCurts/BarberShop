@@ -402,8 +402,8 @@ export default function App() {
           </h2>
           <p>
             {t(
-              "Elige servicio, barbero y hora. Revisaremos tu solicitud; si no se rechaza, se confirmará automáticamente en dos horas.",
-              "Choose your service, barber and time. We review your request; unless declined, it confirms automatically after two hours.",
+              "Elige servicio, barbero y hora. Tu cita se confirma al comprobar la disponibilidad y registrarla en la agenda.",
+              "Choose your service, barber and time. Your appointment is confirmed once availability is checked and it is added to the calendar.",
             )}
           </p>
           {whatsapp && (

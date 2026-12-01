@@ -103,9 +103,14 @@ export class GoogleAdapter {
     if (existing && existing.extendedProperties?.private?.bookingId !== booking.id) throw new GoogleError(409, 'GOOGLE_EVENT_COLLISION')
     const en = booking.language === 'en'
     const deadline = booking.autoConfirmAt ? new Intl.DateTimeFormat(en ? 'en-GB' : 'es', { timeZone: TIME_ZONE, dateStyle: 'short', timeStyle: 'short' }).format(new Date(booking.autoConfirmAt)) : en ? 'when the request is registered' : 'al registrarse la solicitud'
+    const pendingText = booking.confirmImmediately
+      ? (en ? 'Booking synchronization in progress; confirmation requires availability.' : 'Reserva en sincronización; la confirmación requiere disponibilidad.')
+      : (en ? `Automatically confirms ${deadline} (${TIME_ZONE}) unless declined in the portal.` : `Se confirma automáticamente ${deadline} (${TIME_ZONE}) si no se rechaza desde el portal.`)
+    const stateText = confirmed ? (en ? 'Appointment confirmed.' : 'Cita confirmada.') : pendingText
+    const actionText = en ? 'Manage changes or cancellation in the administrator portal.' : 'Gestiona cambios o cancelaciones desde el portal administrativo.'
     const body = {
       summary: `${confirmed ? (en ? 'CONFIRMED' : 'CONFIRMADA') : (en ? 'PENDING' : 'PENDIENTE')} · ${serviceName} · ${booking.customer.name}`,
-      description: en ? `${confirmed ? 'Appointment confirmed.' : `Automatically confirms ${deadline} (${TIME_ZONE}) unless declined in the portal.`}\nPhone: ${booking.customer.phone}\nBooking: ${booking.id}\nTo decline a pending request from Calendar, delete the event.` : `${confirmed ? 'Cita confirmada.' : `Se confirma automáticamente ${deadline} (${TIME_ZONE}) si no se rechaza desde el portal.`}\nTeléfono: ${booking.customer.phone}\nReserva: ${booking.id}\nPara rechazar una pendiente desde Calendar, elimina el evento.`,
+      description: `${stateText}\n${en ? 'Phone' : 'Teléfono'}: ${booking.customer.phone}\n${en ? 'Booking' : 'Reserva'}: ${booking.id}\n${actionText}`,
       start: { dateTime: booking.startAt, timeZone: TIME_ZONE }, end: { dateTime: booking.endAt, timeZone: TIME_ZONE },
       transparency: 'opaque', status: 'confirmed',
       extendedProperties: { private: { bookingId: booking.id, revision: String(booking.version), app: 'elmorenaje' } },

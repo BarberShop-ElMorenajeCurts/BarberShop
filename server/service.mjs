@@ -92,25 +92,29 @@ export class BookingService {
       if (existing) {
         assert(existing.hash === hash, 'IDEMPOTENCY_CONFLICT', 'El identificador ya fue utilizado para otra solicitud.', 409)
         if (existing.booking.status === 'pending' && !existing.booking.autoConfirmAt) await this.runForBooking(existing.booking.id, ['hold'])
+        if (existing.booking.confirmImmediately) await this.runForBooking(existing.booking.id, ['confirm'])
         const b = this.store.booking(existing.booking.id)
         assert(b.syncStatus === 'synced', 'GOOGLE_SYNC_ERROR', 'La solicitud está retenida, pero Calendar aún no está sincronizado. Reintenta con la misma solicitud.', 503)
+        if (b.confirmImmediately && b.status === 'pending') throw new Problem(503, 'GOOGLE_SYNC_ERROR', 'La cita aún no está confirmada. Reintenta con la misma solicitud.')
         return manual ? adminBooking(b) : publicBooking(b)
       }
       const { service, barber } = this.pair(value.serviceId, value.barberId), start = instant(value.startAt), end = start + service.durationMinutes * 60000
       if (manual && value.status === 'pending') assert(start > this.now() + TWO_HOURS, 'BOOKING_TOO_SOON', 'Para una cita manual próxima, elige confirmada.')
       await this.checkSlot(barber, start, end, '', !manual)
-      const b = { ...value, id: randomUUID(), inputHash: hash, status: 'pending', syncStatus: 'pending', syncError: null, startAt: iso(start), endAt: iso(end), createdAt: iso(this.now()), autoConfirmAt: null, confirmationSource: null, version: 1, mode: this.config.mode, googleCalendarId: barber.calendarId, googleEventId: null, googleEtag: null, hadInvite: false, serviceName: service.name, pendingManualConfirmation: manual && value.status === 'confirmed' }
+      const b = { ...value, id: randomUUID(), inputHash: hash, status: 'pending', syncStatus: 'pending', syncError: null, startAt: iso(start), endAt: iso(end), createdAt: iso(this.now()), autoConfirmAt: null, confirmationSource: null, version: 1, mode: this.config.mode, googleCalendarId: barber.calendarId, googleEventId: null, googleEtag: null, hadInvite: false, serviceName: service.name, pendingManualConfirmation: manual && value.status === 'confirmed', confirmImmediately: !manual }
       this.store.transaction(() => {
         assert(!this.localConflict(barber.id, start, end), 'SLOT_UNAVAILABLE', 'Este horario ya está ocupado.', 409)
         this.store.saveBooking(b); this.store.job(`hold:${b.id}`, 'hold', b.id, this.now(), { version: b.version }); this.store.audit(manual ? 'booking.manual.created' : 'booking.requested', b.id, 'Intervalo retenido localmente; sincronización en curso.', this.now())
       })
       await this.runForBooking(b.id, ['hold'])
+      if (b.confirmImmediately) await this.runForBooking(b.id, ['confirm'])
       let saved = this.store.booking(b.id)
       if (saved.pendingManualConfirmation && saved.syncStatus === 'synced') {
         this.store.job(`confirm:${saved.id}:${saved.version}:manual`, 'confirm', saved.id, this.now(), { version: saved.version, source: 'manual' })
         await this.runForBooking(saved.id, ['confirm']); saved = this.store.booking(b.id)
       }
       assert(saved.syncStatus === 'synced', 'GOOGLE_SYNC_ERROR', 'La solicitud está retenida, pero Calendar aún no está sincronizado. Reintenta con la misma solicitud.', 503)
+      if (saved.confirmImmediately) assert(saved.status === 'confirmed', 'GOOGLE_SYNC_ERROR', 'La cita aún no está confirmada. Reintenta con la misma solicitud.', 503)
       return manual ? adminBooking(saved) : publicBooking(saved)
     })
   }
@@ -220,21 +224,21 @@ export class BookingService {
           let event = await this.adapter.upsert(b, barber.calendarId, (b.serviceName || c.services.find(s => s.id === b.serviceId)?.name || { es: 'Cita', en: 'Appointment' })[b.language], confirmed)
           b.googleCalendarId = barber.calendarId; b.googleEventId = event.id; b.googleEtag = event.etag
           if (!b.autoConfirmAt) {
-            b.autoConfirmAt = iso(this.now() + TWO_HOURS); this.store.saveBooking(b)
+            b.autoConfirmAt = iso(this.now() + (b.confirmImmediately ? 0 : TWO_HOURS)); this.store.saveBooking(b)
             event = await this.adapter.upsert(b, barber.calendarId, b.serviceName[b.language], false); b.googleEtag = event.etag
           }
           b.syncStatus = 'synced'; b.syncError = null
           if (job.kind === 'confirm') {
             b.status = 'confirmed'; b.confirmationSource = job.payload.source; b.hadInvite = true; b.pendingManualConfirmation = false; b.version++
             this.store.cancelJobs(b.id, ['confirm', 'email']); this.store.saveBooking(b); this.queueEmail(b, 'confirmed'); this.scheduleReminder(b)
-            this.store.audit('booking.confirmed', b.id, job.payload.source === 'automatic' ? 'Confirmación automática tras dos horas.' : 'Aprobación administrativa.', this.now())
+            this.store.audit('booking.confirmed', b.id, job.payload.source === 'automatic' ? (b.confirmImmediately ? 'Confirmación automática al reservar, tras comprobar disponibilidad y Calendar.' : 'Confirmación automática de una solicitud anterior tras dos horas.') : 'Aprobación administrativa.', this.now())
           } else {
             this.store.saveBooking(b)
             if (job.kind === 'hold') {
-              if (!b.pendingManualConfirmation) this.queueEmail(b, 'received')
+              if (!b.pendingManualConfirmation && !b.confirmImmediately) this.queueEmail(b, 'received')
               this.store.job(`confirm:${b.id}:${b.version}:automatic`, 'confirm', b.id, Date.parse(b.autoConfirmAt), { version: b.version, source: 'automatic' })
               if (b.pendingManualConfirmation) this.store.job(`confirm:${b.id}:${b.version}:manual`, 'confirm', b.id, this.now(), { version: b.version, source: 'manual' })
-              this.store.audit('booking.hold.synced', b.id, 'Retención sincronizada; plazo de revisión fijado una sola vez.', this.now())
+              this.store.audit('booking.hold.synced', b.id, b.confirmImmediately ? 'Retención sincronizada; confirmación automática inmediata preparada.' : 'Retención sincronizada; plazo de revisión fijado una sola vez.', this.now())
             } else {
               if (b.status === 'pending') this.store.job(`confirm:${b.id}:${b.version}:automatic`, 'confirm', b.id, Date.parse(b.autoConfirmAt), { version: b.version, source: 'automatic' })
               this.queueEmail(b, 'rescheduled'); this.scheduleReminder(b)

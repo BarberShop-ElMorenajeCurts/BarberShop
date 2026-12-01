@@ -184,7 +184,7 @@ test('administrative catalog edits update public offers and availability while r
   assert.ok(before.slots.some(slot => slot.startAt === bookedStart))
   const receipt = await f.service.create({ serviceId, barberId, startAt: bookedStart, customer: { name: 'Cliente de prueba', email: 'acceptance@example.invalid', phone: '+59991234567' }, language: 'es', idempotencyKey: randomUUID() })
   const existing = f.store.booking(receipt.id)
-  assert.equal(existing.status, 'pending')
+  assert.equal(existing.status, 'confirmed')
   assert.equal(Date.parse(existing.endAt) - Date.parse(existing.startAt), 45 * 60_000)
 
   const edited = payload()

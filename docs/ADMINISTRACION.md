@@ -1,6 +1,6 @@
 # Administración de ElMorenaje Cuts
 
-Actualizado: 18 de noviembre de 2026. El portal se encuentra en `/admin` y conserva el estilo negro y amarillo aprobado. El acceso real utiliza exclusivamente la cuenta Google autorizada del negocio.
+Actualizado: 30 de noviembre de 2026. Las nuevas reservas públicas se confirman automáticamente tras comprobar disponibilidad y Calendar; la aprobación/rechazo se conserva para solicitudes anteriores. El portal se encuentra en `/admin` y conserva el estilo negro y amarillo aprobado. El acceso real utiliza exclusivamente la cuenta Google autorizada del negocio.
 
 ## Probar mientras se prepara Google
 
@@ -21,7 +21,7 @@ El acceso de demostración solo funciona en loopback. No habilita acceso sin Goo
 | Sección | Funciones |
 | --- | --- |
 | Resumen | Solicitudes pendientes, citas del día, próximos turnos, estado de integración e historial de cambios. |
-| Agenda y solicitudes | Buscar cliente, filtrar por fecha/barbero/estado, aprobar o rechazar, registrar citas manuales, cancelar y reprogramar. Bloquear un intervalo concreto y volver a habilitarlo. |
+| Agenda y solicitudes | Buscar cliente, filtrar por fecha/barbero/estado, gestionar solicitudes anteriores, registrar citas manuales confirmadas, cancelar y reprogramar. Bloquear un intervalo concreto y volver a habilitarlo. |
 | Negocio y servicios | Nombre comercial, dirección ES/EN, Maps, WhatsApp y redes. Agregar servicios, modificar nombre/descripción ES/EN, precio, moneda, duración y estado activo. |
 | Barberos | Agregar profesionales, editar nombre y especialidad ES/EN, activar/desactivar, asignar servicios y asociar el ID privado del calendario Google. |
 | Horarios | Seleccionar un barbero, abrir/cerrar cada día, editar intervalos y copiar el horario de otro profesional. |

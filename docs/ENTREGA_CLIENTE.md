@@ -1,6 +1,6 @@
 # Guía de uso — ElMorenaje Cuts
 
-Actualizada: 25 de noviembre de 2026.
+Actualizada: 30 de noviembre de 2026.
 
 ## Acceso
 
@@ -14,15 +14,20 @@ sesión administrativa con clientes.
 
 ## Atender la agenda
 
-1. Revisar **Resumen**: pendientes, citas del día y estado del negocio.
+1. Revisar **Resumen**: citas confirmadas, citas del día y avisos del negocio.
 2. Abrir **Agenda y solicitudes**; filtrar por fecha, barbero o estado y buscar
-   clientes. Abrir una cita para aprobar, rechazar, cancelar o reprogramar.
+   clientes. Abrir una cita para cancelar o reprogramar.
 3. Comprobar el resultado guardado y el calendario del profesional correspondiente.
 
-Una solicitud ocupa el horario. El plazo de dos horas comienza cuando la
-retención queda sincronizada con Calendar. Si no se rechaza, se confirma al
-vencer el plazo, salvo un conflicto que requiera revisión. No comunicar una
-confirmación si el portal informa una sincronización pendiente o fallida.
+Las nuevas reservas se confirman al comprobar disponibilidad y completar la
+sincronización con Calendar, sin esperar aprobación administrativa. El cliente
+recibe el aviso de confirmación y se programa el recordatorio cuando corresponda.
+Si hay una incidencia, el portal informa de ella; no comunicar una confirmación
+mientras la sincronización esté pendiente o fallida.
+
+Las solicitudes pendientes creadas antes de este cambio conservan su historial
+y sus controles de aprobación/rechazo. El plazo antiguo solo se aplica a esas
+solicitudes y a clientes administrativos de versiones anteriores.
 
 Las reservas públicas requieren más de dos horas de anticipación. Para una cita
 más próxima, el cliente contacta al administrador, que puede registrar una cita

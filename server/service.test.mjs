@@ -18,7 +18,8 @@ function fixture(t) {
   const service = new BookingService(config, store, adapter, { now })
   t.after(() => { store.close(); if (path.dirname(directory) === os.tmpdir()) rmSync(directory, { recursive: true, force: true }) })
   const input = (hours = 4) => ({ serviceId: 'fade', barberId: 'barber-1', startAt: new Date(timestamp + hours * 3600000).toISOString(), customer: { name: 'Cliente de prueba', email: 'client@example.com', phone: '+59991234567' }, language: 'es', idempotencyKey: randomUUID() })
-  return { config, store, adapter, service, emails, input, now, advance: milliseconds => { timestamp += milliseconds } }
+  const createPending = value => service.create({ ...value, status: 'pending' }, true)
+  return { config, store, adapter, service, emails, input, createPending, now, advance: milliseconds => { timestamp += milliseconds } }
 }
 
 test('public requests require strictly more than two hours, valid customer, and working hours', async t => {
@@ -30,7 +31,7 @@ test('public requests require strictly more than two hours, valid customer, and 
   assert.ok(slots.slots.every(slot => Date.parse(slot.startAt) > f.now() + TWO_HOURS))
 })
 
-test('simultaneous overlapping requests produce one hold and no duplicate Calendar event', async t => {
+test('simultaneous overlapping requests confirm one appointment without duplicate Calendar events', async t => {
   const f = fixture(t), a = f.input(), b = { ...f.input(), startAt: a.startAt }
   const results = await Promise.allSettled([f.service.create(a), f.service.create(b)])
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)
@@ -38,9 +39,9 @@ test('simultaneous overlapping requests produce one hold and no duplicate Calend
   assert.equal(f.store.bookings().length, 1)
   assert.equal(f.store.events('demo-calendar-1').filter(e => e.status !== 'cancelled').length, 1)
   const b1 = f.store.bookings()[0]
-  assert.equal(b1.status, 'pending'); assert.equal(b1.syncStatus, 'synced')
-  assert.equal(Date.parse(b1.autoConfirmAt), f.now() + TWO_HOURS)
-  assert.equal(f.store.events('demo-calendar-1')[0].attendees.length, 0)
+  assert.equal(b1.status, 'confirmed'); assert.equal(b1.syncStatus, 'synced')
+  assert.equal(Date.parse(b1.autoConfirmAt), f.now())
+  assert.equal(f.store.events('demo-calendar-1')[0].attendees[0].email, a.customer.email)
 })
 
 test('two database connections cannot both send a job selected before either claim', async t => {
@@ -59,7 +60,7 @@ test('two database connections cannot both send a job selected before either cla
   } finally { secondStore.close() }
 })
 
-test('idempotency retains original deadline and rejects different private customer data', async t => {
+test('idempotency retains the confirmed appointment and rejects different private customer data', async t => {
   const f = fixture(t), input = f.input(), first = await f.service.create(input)
   f.advance(10 * 60000)
   const replay = await f.service.create(input)
@@ -68,8 +69,51 @@ test('idempotency retains original deadline and rejects different private custom
   assert.equal(f.store.bookings().length, 1)
 })
 
-test('automatic confirmation survives a restart, keeps one event and never repeats email jobs', async t => {
+test('a failed immediate confirmation reports failure and a recovered worker confirms once', async t => {
+  const f = fixture(t), input = f.input(), upsert = f.adapter.upsert.bind(f.adapter)
+  let failConfirmation = true
+  f.adapter.upsert = async (...args) => {
+    if (args[3] && failConfirmation) throw new GoogleError(503, 'GOOGLE_API_ERROR')
+    return upsert(...args)
+  }
+  await assert.rejects(f.service.create(input), { code: 'GOOGLE_SYNC_ERROR', status: 503 })
+  const held = f.store.bookings()[0]
+  assert.equal(held.status, 'pending')
+  assert.equal(held.syncStatus, 'error')
+  assert.equal(f.store.events('demo-calendar-1')[0].attendees.length, 0)
+  assert.equal(f.store.db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE kind='email'").get().count, 0)
+  failConfirmation = false; f.advance(11000)
+  const recovered = new BookingService(f.config, f.store, f.adapter, { now: f.now })
+  await recovered.runJobs(); await recovered.runJobs()
+  const replay = await recovered.create(input)
+  assert.equal(replay.id, held.id)
+  assert.equal(replay.status, 'confirmed')
+  assert.equal(f.store.events('demo-calendar-1').length, 1)
+  assert.equal(f.emails.length, 1)
+  assert.match(f.emails[0].subject, /Cita confirmada/)
+})
+
+test('a Calendar conflict appearing during confirmation cannot produce a confirmed receipt', async t => {
+  const f = fixture(t), input = f.input(), busy = f.adapter.busy.bind(f.adapter)
+  let checks = 0
+  f.adapter.busy = async (...args) => {
+    const events = await busy(...args)
+    if (++checks >= 3) events.push({ id: 'external-race', status: 'confirmed', start: { dateTime: input.startAt }, end: { dateTime: new Date(Date.parse(input.startAt) + 45 * 60000).toISOString() } })
+    return events
+  }
+  await assert.rejects(f.service.create(input), { code: 'GOOGLE_SYNC_ERROR', status: 503 })
+  assert.equal(f.store.bookings()[0].status, 'pending')
+  assert.equal(f.store.bookings()[0].syncStatus, 'error')
+  assert.equal(f.store.events('demo-calendar-1')[0].attendees.length, 0)
+  await f.service.runJobs()
+  assert.equal(f.emails.length, 0)
+})
+
+test('immediate public confirmation survives restart without duplicate events or receipt emails', async t => {
   const f = fixture(t), receipt = await f.service.create(f.input())
+  assert.equal(receipt.status, 'confirmed')
+  assert.equal(Date.parse(receipt.autoConfirmAt), f.now())
+  assert.equal(f.store.db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE kind='email' AND json_extract(payload,'$.kind')='received'").get().count, 0)
   const eventId = f.store.booking(receipt.id).googleEventId
   await f.service.runJobs()
   f.advance(TWO_HOURS)
@@ -83,13 +127,13 @@ test('automatic confirmation survives a restart, keeps one event and never repea
   assert.equal(f.emails.filter(e => e.subject.includes('Cita confirmada')).length, 1)
 })
 
-test('reject before the deadline prevents confirmation; reject at deadline cannot extend review', async t => {
-  const f = fixture(t), first = await f.service.create(f.input())
+test('legacy pending appointments can be rejected before their original deadline', async t => {
+  const f = fixture(t), first = await f.createPending(f.input())
   const rejected = await f.service.action(first.id, { action: 'reject', expectedVersion: 1 })
   assert.equal(rejected.status, 'rejected')
   f.advance(TWO_HOURS); await f.service.runJobs()
   assert.equal(f.store.booking(first.id).status, 'rejected')
-  const second = await f.service.create(f.input())
+  const second = await f.createPending(f.input())
   f.advance(TWO_HOURS)
   await assert.rejects(f.service.action(second.id, { action: 'reject', expectedVersion: 1 }), { code: 'REVIEW_DEADLINE_PASSED' })
   const cancelled = await f.service.action(second.id, { action: 'cancel', expectedVersion: 1 })
@@ -99,7 +143,7 @@ test('reject before the deadline prevents confirmation; reject at deadline canno
 
 test('manual approval and cancellation enforce optimistic versions and invalidate reminder jobs', async t => {
   const f = fixture(t), input = { ...f.input(), startAt: '2026-11-19T16:00:00Z' }
-  const receipt = await f.service.create(input)
+  const receipt = await f.createPending(input)
   const b = await f.service.action(receipt.id, { action: 'approve', expectedVersion: 1 })
   assert.equal(b.status, 'confirmed'); assert.equal(b.version, 2)
   assert.ok(f.store.db.prepare("SELECT id FROM jobs WHERE kind='reminder' AND state='pending'").get())
@@ -108,8 +152,8 @@ test('manual approval and cancellation enforce optimistic versions and invalidat
   assert.equal(f.store.db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE kind='reminder' AND state='pending'").get().count, 0)
 })
 
-test('rescheduling pending retains deadline and a different barber uses the destination calendar', async t => {
-  const f = fixture(t), receipt = await f.service.create(f.input()), original = f.store.booking(receipt.id)
+test('legacy pending appointments keep their deadline when moved to another barber', async t => {
+  const f = fixture(t), receipt = await f.createPending(f.input()), original = f.store.booking(receipt.id)
   const changed = await f.service.action(receipt.id, { action: 'reschedule', expectedVersion: 1, barberId: 'barber-2', startAt: '2026-11-16T18:00:00Z' })
   assert.equal(changed.autoConfirmAt, receipt.autoConfirmAt)
   assert.equal(changed.barberId, 'barber-2'); assert.equal(changed.syncStatus, 'synced')
@@ -149,7 +193,7 @@ test('Calendar failure retains local hold and retry fixes the same event without
 })
 
 test('sync token reset recovers a full snapshot; a past appointment never auto-confirms', async t => {
-  const f = fixture(t), receipt = await f.service.create(f.input()), original = f.adapter.listChanges.bind(f.adapter)
+  const f = fixture(t), receipt = await f.createPending(f.input()), original = f.adapter.listChanges.bind(f.adapter)
   f.store.set('sync:demo-calendar-1', 'expired')
   f.adapter.listChanges = async (id, token) => { if (token === 'expired') throw new GoogleError(410, 'GOOGLE_SYNC_TOKEN_EXPIRED'); return original(id) }
   await f.service.syncCalendars(); assert.equal(f.store.get('sync:demo-calendar-1'), 'demo')
@@ -159,13 +203,13 @@ test('sync token reset recovers a full snapshot; a past appointment never auto-c
 
 test('reminders are scheduled at 24h, omitted retroactively, and uncertain Gmail delivery is not retried', async t => {
   const f = fixture(t), receipt = await f.service.create({ ...f.input(), startAt: '2026-11-19T16:00:00Z' })
-  await f.service.action(receipt.id, { action: 'approve', expectedVersion: 1 })
+  assert.equal(receipt.status, 'confirmed')
   await f.service.runJobs()
   f.advance(Date.parse('2026-11-18T16:00:00Z') - f.now())
   await f.service.runJobs(); await f.service.runJobs()
   assert.equal(f.emails.filter(e => e.subject.includes('Tu cita es mañana')).length, 1)
   const another = await f.service.create(f.input())
-  await f.service.action(another.id, { action: 'approve', expectedVersion: 1 })
+  assert.equal(another.status, 'confirmed')
   assert.equal(f.store.db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE kind='reminder' AND booking=? AND state='pending'").get(another.id).count, 0)
   f.adapter.sendEmail = async () => { throw new GoogleError(0, 'GOOGLE_NETWORK_ERROR') }
   await f.service.runJobs(); const attempts = f.store.db.prepare("SELECT attempts FROM jobs WHERE state='uncertain' LIMIT 1").get()
@@ -236,7 +280,7 @@ test('replacing or retiring a bundled photograph never deletes a same-named uplo
 })
 
 test('Calendar edit racing a local reschedule enters review and can be explicitly resolved', async t => {
-  const f = fixture(t), receipt = await f.service.create(f.input()), original = f.adapter.upsert.bind(f.adapter)
+  const f = fixture(t), receipt = await f.createPending(f.input()), original = f.adapter.upsert.bind(f.adapter)
   let raced = false
   f.adapter.upsert = async (...args) => {
     if (!raced && args[0].version === 2) {

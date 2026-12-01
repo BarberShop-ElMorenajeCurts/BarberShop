@@ -222,7 +222,7 @@ export function BookingPanel({
         <span className="kicker">
           {receipt.mode === "demo"
             ? t("Demostración · sin cita real", "Demo · no real appointment")
-            : t("Solicitud registrada", "Request recorded")}
+            : t("Reserva registrada", "Booking recorded")}
         </span>
         <h3 ref={headingRef} tabIndex={-1}>
           {receipt.status === "confirmed" && receipt.syncStatus === "synced"
@@ -576,8 +576,8 @@ export function BookingPanel({
             </label>
             <p className="booking-notice">
               {t(
-                "Usaremos estos datos para gestionar tu cita y enviarte sus avisos. La solicitud queda pendiente durante 2 horas; se confirma automáticamente si no es rechazada, sujeto a disponibilidad y sincronización.",
-                "We use these details to manage your appointment and send its notices. Requests remain pending for 2 hours, then confirm automatically unless declined, subject to availability and synchronization.",
+                "Usaremos estos datos para gestionar tu cita y enviarte sus avisos. La reserva se confirma automáticamente al comprobar la disponibilidad del barbero y sincronizarla con Google Calendar.",
+                "We use these details to manage your appointment and send its notices. Your booking is confirmed automatically once the barber's availability is checked and it is synchronized with Google Calendar.",
               )}
             </p>
             <p className="booking-notice">
@@ -618,7 +618,7 @@ export function BookingPanel({
           >
             {sending
               ? t("Enviando…", "Submitting…")
-              : t("Solicitar reserva", "Request appointment")}
+              : t("Confirmar reserva", "Confirm booking")}
             <Icon name="arrow" />
           </button>
         ) : (

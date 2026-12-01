@@ -1,6 +1,6 @@
 # Cierre de entrega — ElMorenaje Cuts
 
-Actualizado: 25 de noviembre de 2026. Estado actual de la instancia; los informes
+Actualizado: 30 de noviembre de 2026. Estado actual de la instancia; los informes
 anteriores conservan resultados históricos. No equivale a aceptación del cliente
 ni a aprobación de Google.
 
@@ -38,7 +38,7 @@ Cancelar los turnos de prueba al finalizar y conservar su historial.
 | --- | --- |
 | Solicitud ES/EN, evento y correo recibido | Pendiente de ejecución controlada. |
 | Aprobar, rechazar, reprogramar, cancelar y liberar horario | Pendiente de ejecución controlada. |
-| Confirmación automática tras dos horas reales | Pendiente de observar el vencimiento. |
+| Confirmación inmediata de nuevas reservas | Implementada y probada con adaptadores; pendiente de observar en el entorno real. |
 | Recordatorio al llegar a 24 horas antes de una cita | Pendiente de observar el envío. |
 | Cambio desde Calendar y reflejo en el portal | Pendiente con eventos autorizados. |
 | Respaldo de producción y restauración separada | Pendiente en Hostinger; herramientas locales probadas. |
